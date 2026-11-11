@@ -7,12 +7,16 @@ export async function GET(request: Request) {
   if (!context) return NextResponse.json({ error: "Authentication required" }, { status: 401 });
   const requestedDays = Number(new URL(request.url).searchParams.get("days") ?? 30);
   const days = [7, 30, 90, 365].includes(requestedDays) ? requestedDays : 30;
+  const categoryId = new URL(request.url).searchParams.get("categoryId") || undefined;
+  const paymentMethod = new URL(request.url).searchParams.get("paymentMethod") || undefined;
   const start = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
   const sales = await prisma.sale.findMany({ where: { businessId: context.business.id, branchId: context.branch?.id, createdAt: { gte: start } }, include: { items: { include: { product: { include: { category: true } } } }, payments: true }, orderBy: { createdAt: "asc" } });
-  const completed = sales.filter((sale) => sale.status === "COMPLETED");
-  const revenueMinor = completed.reduce((sum, sale) => sum + sale.totalMinor, 0);
-  const grossProfitMinor = completed.reduce((sum, sale) => sum + sale.items.reduce((itemSum, item) => itemSum + (item.unitPriceMinor - item.costMinor) * item.quantity, 0), 0);
-  const refundMinor = sales.filter((sale) => sale.status === "REFUNDED").reduce((sum, sale) => sum + sale.totalMinor, 0);
+  const filteredSales = sales.filter((sale) => (!paymentMethod || sale.payments.some((payment) => payment.method === paymentMethod)) && (!categoryId || sale.items.some((item) => item.product.categoryId === categoryId)));
+  const completed = filteredSales.filter((sale) => sale.status === "COMPLETED");
+  const itemsFor = (sale: typeof sales[number]) => categoryId ? sale.items.filter((item) => item.product.categoryId === categoryId) : sale.items;
+  const revenueMinor = completed.reduce((sum, sale) => sum + (categoryId ? itemsFor(sale).reduce((itemSum, item) => itemSum + item.unitPriceMinor * item.quantity, 0) : sale.totalMinor), 0);
+  const grossProfitMinor = completed.reduce((sum, sale) => sum + itemsFor(sale).reduce((itemSum, item) => itemSum + (item.unitPriceMinor - item.costMinor) * item.quantity, 0), 0);
+  const refundMinor = filteredSales.filter((sale) => sale.status === "REFUNDED").reduce((sum, sale) => sum + (categoryId ? itemsFor(sale).reduce((itemSum, item) => itemSum + item.unitPriceMinor * item.quantity, 0) : sale.totalMinor), 0);
   const trend = new Map<string, { label: string; valueMinor: number; orders: number }>();
   for (let index = 0; index < days; index += 1) {
     const date = new Date(start.getTime() + index * 24 * 60 * 60 * 1000);
@@ -22,16 +26,16 @@ export async function GET(request: Request) {
   for (const sale of completed) {
     const key = sale.createdAt.toISOString().slice(0, 10);
     const day = trend.get(key);
-    if (day) { day.valueMinor += sale.totalMinor; day.orders += 1; }
+    if (day) { day.valueMinor += categoryId ? itemsFor(sale).reduce((sum, item) => sum + item.unitPriceMinor * item.quantity, 0) : sale.totalMinor; day.orders += 1; }
   }
   const productTotals = new Map<string, { name: string; quantity: number; revenueMinor: number }>();
   const paymentTotals = new Map<string, number>();
   for (const sale of completed) {
-    for (const item of sale.items) {
+    for (const item of itemsFor(sale)) {
       const current = productTotals.get(item.productId) ?? { name: item.product.name, quantity: 0, revenueMinor: 0 };
       current.quantity += item.quantity; current.revenueMinor += item.unitPriceMinor * item.quantity; productTotals.set(item.productId, current);
     }
-    for (const payment of sale.payments.filter((payment) => payment.status === "SUCCEEDED")) paymentTotals.set(payment.method, (paymentTotals.get(payment.method) ?? 0) + payment.amountMinor);
+    for (const payment of sale.payments.filter((payment) => payment.status === "SUCCEEDED" && (!paymentMethod || payment.method === paymentMethod))) paymentTotals.set(payment.method, (paymentTotals.get(payment.method) ?? 0) + payment.amountMinor);
   }
   return NextResponse.json({
     rangeDays: days,

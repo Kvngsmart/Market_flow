@@ -2,7 +2,7 @@
 
 MarketFlow is the foundation for a multi-tenant Nigerian retail POS and business-management platform.
 
-## Current milestone: Multi-branch inventory foundation
+## Current milestone: Analytics and stock alerts
 
 Implemented in this first pass:
 
@@ -20,6 +20,8 @@ Implemented in this first pass:
 - Sales and receipts at `/sales` with transaction search/filtering, receipt detail/printing, and owner/manager-controlled refunds that restore stock and write return movements.
 - Cash-register control at `/register` with open/close shifts, cash expectations, variance calculation, audit records, and manager override rules.
 - Tenant-scoped sales analytics at `/analytics` and `/api/analytics/sales` with revenue, transactions, average order value, gross profit, refunds, trend, payment mix, and top-product metrics.
+- Analytics filters for date range, category, and payment method, with tenant-scoped CSV sales exports at `/api/analytics/sales/export`.
+- Branch-specific low-stock alerts at `/api/inventory/alerts`, displayed in the inventory workspace using each product's reorder level.
 - Payment-provider boundary at `/settings/payments` with Paystack, Flutterwave, and Monnify readiness indicators plus signed webhook verification at `/api/payments/webhooks/[provider]`; credentials remain server-side.
 - Hosted electronic checkout at `/api/payments/checkout` initializes Paystack, Flutterwave, or Monnify from the server; verified webhooks settle the checkout into a sale and decrement stock exactly once.
 - Subscription plan chooser at `/plans` with Starter, Business, and Enterprise pricing, annual/monthly display, and onboarding links; registration creates a 14-day trial subscription for the selected plan.
@@ -49,5 +51,4 @@ Open this folder in VS Code. The included `.vscode/tasks.json` exposes install, 
 ## Prioritized next milestones
 
 1. Add subscription billing and provider-specific subscription reconciliation.
-2. Add analytics filters, report exports, and threshold alerts.
-3. Add subscriptions management, platform administration, accounting journals, offline sync, and production test/observability infrastructure.
+2. Add subscriptions management, platform administration, accounting journals, offline sync, and production test/observability infrastructure.

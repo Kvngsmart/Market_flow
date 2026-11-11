@@ -6,6 +6,7 @@ import ThemeToggle from "../components/theme-toggle";
 
 type Category = { id: string; name: string };
 type Product = { id: string; name: string; sku: string; priceMinor: number; costMinor: number; category?: Category | null; barcodes: { value: string }[]; balances: { quantity: number }[] };
+type StockAlert = { productId: string; name: string; sku: string; quantity: number; reorderLevel: number };
 
 const previewProducts: Product[] = [
   { id: "preview-golden-penny", name: "Golden Penny Spaghetti 500g", sku: "GP-SPAG-500", priceMinor: 185000, costMinor: 158000, category: { id: "groceries", name: "Groceries" }, barcodes: [{ value: "615110123001" }], balances: [{ quantity: 24 }] },
@@ -19,6 +20,7 @@ const money = (minor: number) => `₦${new Intl.NumberFormat("en-NG", { maximumF
 export default function InventoryPage() {
   const [products, setProducts] = useState<Product[]>(previewProducts);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [stockAlerts, setStockAlerts] = useState<StockAlert[]>([]);
   const [preview, setPreview] = useState(true);
   const [query, setQuery] = useState("");
   const [panel, setPanel] = useState<"product" | "stock" | "edit" | null>(null);
@@ -30,12 +32,14 @@ export default function InventoryPage() {
   const [stockForm, setStockForm] = useState({ productId: "", type: "RECEIPT", quantity: "", reference: "" });
 
   const refresh = async () => {
-    const [productResponse, categoryResponse] = await Promise.all([fetch("/api/products"), fetch("/api/categories")]);
+    const [productResponse, categoryResponse, alertResponse] = await Promise.all([fetch("/api/products"), fetch("/api/categories"), fetch("/api/inventory/alerts")]);
     if (!productResponse.ok) return;
     const productData = await productResponse.json() as { products: Product[] };
     const categoryData = categoryResponse.ok ? await categoryResponse.json() as { categories: Category[] } : { categories: [] };
+    const alertData = alertResponse.ok ? await alertResponse.json() as { alerts: StockAlert[] } : { alerts: [] };
     setProducts(productData.products);
     setCategories(categoryData.categories);
+    setStockAlerts(alertData.alerts);
     setPreview(false);
   };
 
@@ -98,6 +102,7 @@ export default function InventoryPage() {
       <header className="inventory-topbar"><div className="inventory-brand-row"><Link href="/" className="brand"><div className="brand-mark"><span></span><span></span><span></span></div><span>market<span className="brand-accent">flow</span></span></Link><span className="inventory-divider"></span><span className="inventory-title">Inventory</span></div><div className="inventory-top-actions"><Link href="/branches" className="inventory-branch"><i></i> Main Store ↗</Link><ThemeToggle/><Link href="/" className="inventory-back">Back to overview</Link></div></header>
       <div className="inventory-content"><div className="inventory-heading"><div><p className="eyebrow">CATALOGUE & STOCK</p><h1>Inventory</h1><p className="muted">Keep products, barcodes, and branch stock in sync.</p></div><div className="inventory-actions"><label className="secondary-button inventory-import">Import CSV<input type="file" accept=".csv,text/csv" onChange={importCsv} disabled={busy}/></label><button className="secondary-button" onClick={() => setPanel("stock")}>＋ Adjust stock</button><button className="primary-button" onClick={() => setPanel("product")}>＋ Add product</button></div></div>
         {preview && <div className="inventory-preview-note">Preview catalogue — sign in to manage live products and stock. <Link href="/login">Sign in</Link></div>}
+        {!preview && stockAlerts.length > 0 && <div className="inventory-alert"><strong>{stockAlerts.length} low stock alert{stockAlerts.length === 1 ? "" : "s"}</strong><span>{stockAlerts.slice(0, 3).map((alert) => `${alert.name} (${alert.quantity}/${alert.reorderLevel})`).join(" · ")}{stockAlerts.length > 3 ? ` · +${stockAlerts.length - 3} more` : ""}</span></div>}
         {notice && <p className="inventory-notice success">{notice}</p>}{error && <p className="inventory-notice error">{error}</p>}
         <div className="inventory-kpis"><div className="inventory-kpi"><span>Total products</span><strong>{products.length}</strong><small>Across your catalogue</small></div><div className="inventory-kpi"><span>Units in stock</span><strong>{products.reduce((sum, product) => sum + (product.balances[0]?.quantity ?? 0), 0)}</strong><small>Current branch balance</small></div><div className="inventory-kpi"><span>Low stock</span><strong>{products.filter((product) => (product.balances[0]?.quantity ?? 0) <= 8).length}</strong><small>Needs attention</small></div><div className="inventory-kpi"><span>Catalogue value</span><strong>{money(products.reduce((sum, product) => sum + product.costMinor * (product.balances[0]?.quantity ?? 0), 0))}</strong><small>At cost price</small></div></div>
         <section className="inventory-panel panel"><div className="inventory-panel-heading"><div><h2>Products</h2><p className="muted">Search by name, SKU, or any registered barcode.</p></div><div className="inventory-search"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products" aria-label="Search inventory"/></div></div><div className="inventory-table"><div className="inventory-row inventory-row-head"><span>Product</span><span>Category</span><span>Price</span><span>In stock</span><span>Barcodes</span><span></span></div>{visibleProducts.map((product) => { const stock = product.balances[0]?.quantity ?? 0; return <div className="inventory-row" key={product.id}><div className="inventory-product"><span className="inventory-art"></span><span><strong>{product.name}</strong><small>{product.sku}</small></span></div><span className="inventory-category">{product.category?.name ?? "Uncategorised"}</span><strong>{money(product.priceMinor)}</strong><span className={stock <= 8 ? "inventory-stock low" : "inventory-stock"}>{stock} units</span><span className="inventory-barcodes">{product.barcodes.length} barcode{product.barcodes.length === 1 ? "" : "s"}</span><button className="inventory-more" onClick={() => editProduct(product)} aria-label={`Edit ${product.name}`}>•••</button></div>; })}</div>{!visibleProducts.length && <div className="inventory-empty">No products match your search.</div>}</section>
